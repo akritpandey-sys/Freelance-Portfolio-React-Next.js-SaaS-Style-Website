@@ -1,0 +1,10 @@
+{
+  "name": "Akrit Web Studio",
+  "description": "Futuristic AI-powered business agency platform delivering cinematic, luxury website solutions.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": []
+}

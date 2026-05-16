@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isHardcodedAdmin() {
+      return isSignedIn() && 
+             request.auth.token.email != null && (
+               request.auth.token.email.lower() == 'empirex0690@gmail.com' ||
+               request.auth.token.email.lower() == 'shivashp77059@gmail.com'
+             );
+    }
+
+    function isAdmin() {
+      return isHardcodedAdmin() || (
+        isSignedIn() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Admin'
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Specific Helpers ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'createdAt']) &&
+             data.name is string && data.email is string &&
+             data.role in ['Standard', 'Premium', 'Elite', 'Admin'] &&
+             data.createdAt == request.time;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['userId', 'templateId', 'price', 'status', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.price is number &&
+             data.status is string &&
+             data.createdAt == request.time;
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasAll(['userId', 'templateId', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.createdAt == request.time;
+    }
+
+    // --- Match Rules ---
+
+    // Public Collections
+    match /templates/{templateId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Protected Collections
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) && isValidUser(incoming()) && incoming().role != 'Admin';
+      allow update: if (isOwner(userId) && 
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt', 'avatarUrl', 'bio']) &&
+                       incoming().updatedAt == request.time) || isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidOrder(incoming());
+      allow update: if isAdmin();
+    }
+
+    match /favorites/{favoriteId} {
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidFavorite(incoming());
+      allow delete: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /chats/{chatId} {
+      allow read, write: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants || isAdmin());
+        allow create: if isSignedIn() && 
+                       (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants || isAdmin()) &&
+                       (incoming().senderId == request.auth.uid || (isAdmin() && incoming().senderId == 'akrit-support-id')) &&
+                       incoming().createdAt == request.time;
+      }
+    }
+
+    // Catch-all (Developer Bypass as a separate rule)
+    match /{document=**} {
+      allow read, write: if isHardcodedAdmin();
+    }
+  }
+}
